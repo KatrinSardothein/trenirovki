@@ -3,13 +3,17 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
+const BUILT = new Date().toLocaleString('ru-RU', { timeZone: 'Asia/Samarkand', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const define = { __APP_BUILT__: JSON.stringify(BUILT) };
+
 export default defineConfig(({ mode }) => {
   if (mode === 'single') {
     // one self-contained HTML file for a quick preview
-    return { base: './', resolve: { alias: { 'virtual:pwa-register': '/src/pwa-stub.js' } }, plugins: [react(), viteSingleFile()], build: { outDir: 'dist-single', assetsInlineLimit: 100000000 } };
+    return { base: './', define, resolve: { alias: { 'virtual:pwa-register': '/src/pwa-stub.js' } }, plugins: [react(), viteSingleFile()], build: { outDir: 'dist-single', assetsInlineLimit: 100000000 } };
   }
   return {
     base: './',
+    define,
     plugins: [
       react(),
       VitePWA({

@@ -9,6 +9,7 @@ registerSW({
   immediate: true,
   onRegisteredSW(_url, reg) {
     if (!reg) return;
+    window.__swReg = reg;
     const check = () => reg.update().catch(() => {});
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     setInterval(check, 60 * 60 * 1000);

@@ -91,6 +91,10 @@ export default function More({ settings }) {
         <div className="cd tight">
           <a className="li" href="#/measure-params"><span>Что измеряем и напоминания</span><span className="m">{settings.measureParams.length} · раз в {settings.measureEvery} дн. ›</span></a>
         </div>
+        <div className="center" style={{ marginTop: 14 }}>
+          <p className="m" style={{ fontSize: 12 }}>Версия от {__APP_BUILT__}</p>
+          <button className="link" style={{ fontSize: 13 }} onClick={async () => { toast('Проверяю обновления…'); try { await window.__swReg?.update(); } catch { /* offline */ } setTimeout(() => window.location.reload(), 1500); }}>Проверить обновления</button>
+        </div>
       </main>
       <Nav active="more" />
     </>
