@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { exportAll, importAll, setSetting, useTemplates } from '../db.js';
+import { exportAll, importAll, mergeWorkouts, setSetting, useTemplates } from '../db.js';
 import { PALETTES, agoText, dateMid, fmtNum, fmtTime, plural } from '../util.js';
 import { Nav, toast, Check, Ring, ask } from '../ui.jsx';
 
@@ -38,6 +38,12 @@ export default function More({ settings }) {
     try {
       const data = JSON.parse(await f.text());
       const n = data.workouts?.length || 0;
+      if (data?.app === 'gym-velvet' && data.kind === 'add-workouts') {
+        if (!(await ask(`Добавить ${n} ${plural(n, ['тренировку', 'тренировки', 'тренировок'])} из файла? Твои данные останутся как есть.`, { ok: 'Добавить' }))) return;
+        const r = await mergeWorkouts(data);
+        toast(r.added ? `Добавлено: ${r.added}` + (r.skipped ? `, уже были: ${r.skipped}` : '') : 'Эти тренировки уже есть');
+        return;
+      }
       if (!(await ask(`В файле ${n} ${plural(n, ['тренировка', 'тренировки', 'тренировок'])}. Заменить текущие данные данными из файла?`))) return;
       await importAll(data);
       toast('Данные восстановлены');

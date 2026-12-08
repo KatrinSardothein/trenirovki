@@ -124,6 +124,37 @@ export async function exportAll() {
   return { app: 'gym-velvet', version: 1, exportedAt: new Date().toISOString(), exercises, templates, workouts, measurements, settings };
 }
 
+const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+// Adds workouts from an "add-workouts" file without touching existing data.
+// Exercises and templates are matched by name; missing exercises are created.
+export async function mergeWorkouts(data) {
+  let added = 0, skipped = 0;
+  await db.transaction('rw', db.exercises, db.templates, db.workouts, async () => {
+    const exercises = await db.exercises.toArray();
+    const templates = await db.templates.toArray();
+    const existing = await db.workouts.toArray();
+    for (const w of data.workouts) {
+      if (existing.some((x) => Math.abs(x.startedAt - w.startedAt) < 60000 && norm(x.name) === norm(w.name))) { skipped++; continue; }
+      const entries = [];
+      for (const e of w.entries) {
+        let ex = exercises.find((x) => norm(x.name) === norm(e.exercise.name));
+        if (!ex) {
+          const k = e.exercise.kind || 'weight';
+          ex = { name: e.exercise.name, group: e.exercise.group || 'Ноги', kind: k, perSide: !!e.exercise.perSide, rest: 90, step: k === 'weight' ? 2.5 : null, note: '', archived: false, createdAt: Date.now() };
+          ex.id = await db.exercises.add(ex);
+          exercises.push(ex);
+        }
+        entries.push({ exerciseId: ex.id, sets: e.sets.map((s) => ({ w: s.w ?? null, r: s.r ?? null, t: s.t ?? null, done: true, doneAt: w.startedAt })) });
+      }
+      const t = templates.find((x) => norm(x.name) === norm(w.templateName || w.name));
+      await db.workouts.add({ templateId: t ? t.id : null, name: w.name, startedAt: w.startedAt, endedAt: w.endedAt, note: w.note || '', entries, restEndsAt: null, restTotal: null });
+      added++;
+    }
+  });
+  return { added, skipped };
+}
+
 export async function importAll(data) {
   if (!data || data.app !== 'gym-velvet' || !Array.isArray(data.workouts)) throw new Error('Это не файл бэкапа этого приложения');
   await db.transaction('rw', db.exercises, db.templates, db.workouts, db.measurements, db.settings, async () => {
