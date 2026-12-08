@@ -158,7 +158,7 @@ export function workoutRecords(w, workouts, exMap) {
       const pE = Math.max(...bests.map((b) => b.e1rm));
       const pW = Math.max(...bests.map((b) => b.maxW));
       if (cur.e1rm > pE + 0.01 || cur.maxW > pW) {
-        recs.push({ ex, value: setText('weight', cur.bestSet), detail: cur.e1rm > pE + 0.01 ? `расчётный максимум: ${fmtNum(Math.round(pE))} → ${fmtNum(Math.round(cur.e1rm))} кг` : `новый максимальный вес: ${fmtNum(cur.maxW)} кг` });
+        recs.push({ ex, value: setText('weight', cur.bestSet), detail: cur.e1rm > pE + 0.01 ? `расчётный максимум: ${fmtNum(Math.round(pE * 10) / 10)} → ${fmtNum(Math.round(cur.e1rm * 10) / 10)} кг` : `новый максимальный вес: ${fmtNum(cur.maxW)} кг` });
       }
     } else if (ex.kind === 'reps') {
       const p = Math.max(...bests.map((b) => b.reps));
@@ -184,4 +184,45 @@ export function weekStreak(workouts) {
   if (!weeks.has(k)) k = weekKey(k - 3 * 86400000); // current week may still be empty
   while (weeks.has(k)) { n++; k = weekKey(k - 3 * 86400000); }
   return n;
+}
+
+// Text for "Разбор от Claude": the workout, recent history of each exercise and the note.
+export function coachPrompt(w, workouts, exMap, note) {
+  const st = workoutStats(w, exMap);
+  const recs = workoutRecords(w, workouts, exMap);
+  const before = workouts.filter((x) => x.endedAt && x.id !== w.id && x.startedAt < w.startedAt);
+  const kindTxt = { weight: 'вес × повторы, кг', reps: 'повторы', time: 'время, мин:сек' };
+  const lines = [];
+  lines.push('Ты мой тренер по силовым. Оцени тренировку из моего трекера.');
+  lines.push('');
+  lines.push(`Тренировка: ${w.name}, ${dayLong(w.startedAt).toLowerCase()}, ${hhmm(w.startedAt)}–${hhmm(w.endedAt || Date.now())} (${st.minutes} мин).`);
+  lines.push(`Мой комментарий: ${(note || '').trim() || 'нет'}`);
+  lines.push('');
+  lines.push('Упражнения:');
+  let n = 0;
+  for (const e of w.entries) {
+    const ex = exMap[e.exerciseId];
+    const sets = doneSets(e);
+    if (!ex || !sets.length) continue;
+    n++;
+    lines.push(`${n}. ${ex.name} (${ex.group}; ${kindTxt[ex.kind]}${ex.perSide ? '; на каждую сторону' : ''}): ${setsText(ex.kind, sets)}`);
+    const hist = exerciseHistory(ex.id, before).slice(-3).reverse();
+    if (hist.length) lines.push(`   Прошлые разы: ${hist.map((h) => `${dateShort(h.date)}: ${setsText(ex.kind, h.sets)}`).join('; ')}`);
+    else lines.push('   Раньше не делала.');
+  }
+  lines.push('');
+  lines.push(`Итого: ${st.exercises} упр., ${st.sets} ${plural(st.sets, ['подход', 'подхода', 'подходов'])}${st.volume ? `, объём ${Math.round(st.volume)} кг` : ''}.`);
+  const prevSame = [...before].reverse().find((x) => w.templateId && x.templateId === w.templateId);
+  if (prevSame) {
+    const ps = workoutStats(prevSame, exMap);
+    lines.push(`Прошлая такая же тренировка (${dateShort(prevSame.startedAt)}): ${ps.sets} ${plural(ps.sets, ['подход', 'подхода', 'подходов'])}${ps.volume ? `, объём ${Math.round(ps.volume)} кг` : ''}.`);
+  }
+  if (recs.length) lines.push(`Новые рекорды: ${recs.map((r) => `${r.ex.name} — ${r.value}`).join('; ')}.`);
+  lines.push('');
+  lines.push('Ответь коротко, по-русски, до 150 слов, без воды:');
+  lines.push('1) общая оценка в 1–2 предложениях;');
+  lines.push('2) где прогресс, где застой или откат;');
+  lines.push('3) как учесть мой комментарий;');
+  lines.push('4) что конкретно сделать в следующий раз: веса и повторы по упражнениям.');
+  return lines.join('\n');
 }

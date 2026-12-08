@@ -1,8 +1,10 @@
 import { db, useExerciseMap, useWorkouts } from '../db.js';
-import { workoutStats, workoutRecords, fmtVolume, dayLong, hhmm, setsText, doneSets, plural } from '../util.js';
-import { go, ask } from '../ui.jsx';
+import { useRef } from 'react';
+import { workoutStats, workoutRecords, fmtVolume, dayLong, hhmm, setsText, doneSets, plural, coachPrompt } from '../util.js';
+import { go, ask, toast } from '../ui.jsx';
 
 export default function Done({ route }) {
+  const noteRef = useRef(null);
   const id = Number(route.id);
   const fresh = !!route.query.fresh;
   const workouts = useWorkouts();
@@ -38,6 +40,18 @@ export default function Done({ route }) {
     if (!(await ask('Удалить эту тренировку из истории? Отменить будет нельзя.'))) return;
     await db.workouts.delete(w.id);
     go('history');
+  };
+
+
+  const coach = async (mode) => {
+    const note = noteRef.current?.value ?? w.note ?? '';
+    if (note !== (w.note || '')) db.workouts.update(w.id, { note });
+    const text = coachPrompt(w, workouts, exMap, note);
+    if (mode === 'share' && navigator.share) {
+      try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); toast('Скопировано — вставь в чат с Claude'); }
+    catch { toast('Не получилось скопировать'); }
   };
 
   const tile = (label, val) => (
@@ -87,8 +101,16 @@ export default function Done({ route }) {
 
       <label className="col" style={{ gap: 8 }}>
         <span className="lb">Заметка</span>
-        <textarea key={w.id} className="fld" defaultValue={w.note || ''} placeholder="Как прошло? Сон, самочувствие, что поменять" onBlur={(e) => db.workouts.update(w.id, { note: e.target.value })} />
+        <textarea ref={noteRef} key={w.id} className="fld" defaultValue={w.note || ''} placeholder="Как прошло? Сон, самочувствие, что поменять" onBlur={(e) => db.workouts.update(w.id, { note: e.target.value })} />
       </label>
+
+      <div className="cd hl col" style={{ gap: 10 }}>
+        <div><p className="h" style={{ margin: 0, fontSize: 18 }}>Разбор от Claude</p><p className="m" style={{ marginTop: 4, lineHeight: 1.5 }}>Соберу тренировку, прошлые результаты и твою заметку в готовый текст. Отправь его в приложение Claude — он оценит тренировку и подскажет, что поменять.</p></div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="gb pr" style={{ flex: 1 }} onClick={() => coach('share')}>Отправить в Claude</button>
+          <button className="gb" style={{ flex: 1 }} onClick={() => coach('copy')}>Скопировать</button>
+        </div>
+      </div>
 
       {fresh ? (
         <div className="col" style={{ marginTop: 6 }}>
