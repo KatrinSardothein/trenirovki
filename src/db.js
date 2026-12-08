@@ -67,6 +67,40 @@ export async function seed() {
     await db.templates.add({ name: 'Тренировка А', order: 0, items: ids.slice(0, 5).map((id) => ({ exerciseId: id, sets: 3 })) });
     await db.templates.add({ name: 'Тренировка Б', order: 1, items: ids.slice(5).map((id) => ({ exerciseId: id, sets: 3 })) });
   });
+  await repairImported();
+}
+
+async function resolveExercise(exercises, spec) {
+  let ex = exercises.find((x) => norm(x.name) === norm(spec?.name));
+  if (!ex) {
+    const k = spec?.kind || 'weight';
+    ex = { name: spec?.name || 'Упражнение', group: spec?.group || 'Ноги', kind: k, perSide: !!spec?.perSide, rest: 90, step: k === 'weight' ? 2.5 : null, note: '', archived: false, createdAt: Date.now() };
+    ex.id = await db.exercises.add(ex);
+    exercises.push(ex);
+  }
+  return ex;
+}
+
+// An older app version could store an "add-workouts" file as-is: entries then carry
+// an `exercise` object instead of exerciseId, and sets lack `done`. Fix such workouts.
+async function repairImported() {
+  await db.transaction('rw', db.exercises, db.templates, db.workouts, async () => {
+    const all = await db.workouts.toArray();
+    const broken = all.filter((w) => (w.entries || []).some((e) => e.exerciseId == null && e.exercise));
+    if (!broken.length) return;
+    const exercises = await db.exercises.toArray();
+    const templates = await db.templates.toArray();
+    for (const w of broken) {
+      const entries = [];
+      for (const e of w.entries) {
+        if (e.exerciseId != null) { entries.push(e); continue; }
+        const ex = await resolveExercise(exercises, e.exercise);
+        entries.push({ exerciseId: ex.id, sets: (e.sets || []).map((s) => ({ w: s.w ?? null, r: s.r ?? null, t: s.t ?? null, done: true, doneAt: w.startedAt })) });
+      }
+      const t = templates.find((x) => norm(x.name) === norm(w.templateName || w.name));
+      await db.workouts.put({ id: w.id, templateId: t ? t.id : null, name: w.name, startedAt: w.startedAt, endedAt: w.endedAt || w.startedAt + 3600000, note: w.note || '', entries, restEndsAt: null, restTotal: null });
+    }
+  });
 }
 
 export function useSettings() {
@@ -138,13 +172,7 @@ export async function mergeWorkouts(data) {
       if (existing.some((x) => Math.abs(x.startedAt - w.startedAt) < 60000 && norm(x.name) === norm(w.name))) { skipped++; continue; }
       const entries = [];
       for (const e of w.entries) {
-        let ex = exercises.find((x) => norm(x.name) === norm(e.exercise.name));
-        if (!ex) {
-          const k = e.exercise.kind || 'weight';
-          ex = { name: e.exercise.name, group: e.exercise.group || 'Ноги', kind: k, perSide: !!e.exercise.perSide, rest: 90, step: k === 'weight' ? 2.5 : null, note: '', archived: false, createdAt: Date.now() };
-          ex.id = await db.exercises.add(ex);
-          exercises.push(ex);
-        }
+        const ex = await resolveExercise(exercises, e.exercise);
         entries.push({ exerciseId: ex.id, sets: e.sets.map((s) => ({ w: s.w ?? null, r: s.r ?? null, t: s.t ?? null, done: true, doneAt: w.startedAt })) });
       }
       const t = templates.find((x) => norm(x.name) === norm(w.templateName || w.name));
@@ -157,6 +185,7 @@ export async function mergeWorkouts(data) {
 
 export async function importAll(data) {
   if (!data || data.app !== 'gym-velvet' || !Array.isArray(data.workouts)) throw new Error('Это не файл бэкапа этого приложения');
+  if (data.kind === 'add-workouts') return mergeWorkouts(data);
   await db.transaction('rw', db.exercises, db.templates, db.workouts, db.measurements, db.settings, async () => {
     await Promise.all([db.exercises.clear(), db.templates.clear(), db.workouts.clear(), db.measurements.clear(), db.settings.clear()]);
     await db.exercises.bulkPut(data.exercises || []);

@@ -6,7 +6,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 export default defineConfig(({ mode }) => {
   if (mode === 'single') {
     // one self-contained HTML file for a quick preview
-    return { base: './', plugins: [react(), viteSingleFile()], build: { outDir: 'dist-single', assetsInlineLimit: 100000000 } };
+    return { base: './', resolve: { alias: { 'virtual:pwa-register': '/src/pwa-stub.js' } }, plugins: [react(), viteSingleFile()], build: { outDir: 'dist-single', assetsInlineLimit: 100000000 } };
   }
   return {
     base: './',
